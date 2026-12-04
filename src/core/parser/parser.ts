@@ -663,7 +663,9 @@ class Parser {
 
   // 0203:2378, 0203:237D, 0203:2385: a name that is a word only here (DS:15A2, 15A4, 15A7)
   private word(text: string): Result {
-    if (!this.isName || this.symbols.nameAt(this.token.id).toUpperCase() !== text) return 0;
+    if (!this.isName) return 0;
+    // the word is looked up with 0203:5537, which enters it in the name table even when it does not match
+    if (this.symbols.intern(text) !== this.token.id) return 0;
     this.advance();
     return 1;
   }

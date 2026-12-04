@@ -7,6 +7,7 @@ import { Chain, Machine, type Ending } from "./exec/machine.ts";
 import { CompileError } from "./exec/values.ts";
 import type { Tables } from "./parser/data.ts";
 import { scanNumber } from "./parser/number.ts";
+import { readLines } from "./parser/load.ts";
 import { parseLine } from "./parser/parser.ts";
 import { SymbolTables } from "./parser/symbols.ts";
 
@@ -15,8 +16,7 @@ const STEPS = 2_000_000;
 
 export function loadProgram(t: Tables, source: string): { pcode: number[][]; symbols: SymbolTables } {
   const symbols = new SymbolTables();
-  const lines = source.split(/\r\n|\n/);
-  if (lines.at(-1) === "") lines.pop();
+  const lines = readLines(source);
   const pcode = lines.map((line) => parseLine(t, symbols, line, { number: scanNumber }, false));
   return { pcode, symbols };
 }
