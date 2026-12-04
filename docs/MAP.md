@@ -39,7 +39,7 @@ cover = share of bytes reached by the walk. bp = share of functions starting `pu
 | 14cb | 768 | 2 | 95% | 50% | console output | unknown |
 | 14fb | 54736 | 827 | 62% | 25% | video, keyboard, files, time; x87; 189 functions with indirect jumps | BASIC runtime / execution |
 | 2258 | 19856 | 92 | 29% | 30% | entry point, memory and vector calls, heavy x87 | C startup and math |
-| 2731 | 15664 | 208 | 65% | 4% | no interrupts | unknown, likely assembly |
+| 2731 | 15664 | 208 | 65% | 4% | no interrupts | p-code to threaded-code compiler (`docs/COMPILER.md`) |
 | 2b04 | 7008 | 36 | 21% | 6% | "INCLUDE: '" | unknown, likely assembly (source handling) |
 | 2cba | 9072 | 47 | 60% | 4% | indirect jumps and switches | unknown, likely assembly |
 | 2ef1 | 40336 | 350 | 96% | 76% | DOS files and directories, mouse, port I/O | editor UI |
