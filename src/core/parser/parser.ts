@@ -11,6 +11,7 @@ import { message, tokenText } from "./messages.ts";
 import { Kind, Lexer, Mode, NotTranscribed, type Stubs, type Token } from "./lexer.ts";
 import { scanNumber } from "./number.ts";
 import type { SymbolTables } from "./symbols.ts";
+import { decode } from "../exec/decode.ts";
 
 export { NotTranscribed, type Stubs };
 
@@ -196,7 +197,10 @@ class Parser {
 
   // 0203:3AE9
   private emit(...words: number[]): void {
-    for (const word of words) this.out.push(word & 0xffff);
+    for (const word of words) {
+      this.store(this.out.length, word);
+      this.out.push(word & 0xffff);
+    }
   }
 
   private get isName(): boolean {
@@ -1484,6 +1488,28 @@ class Parser {
     this.out.forEach((w, i) => this.store(i, w));
     return this.out;
   }
+
+  // 0203:89CE: after parsing a loaded line, END SUB or END FUNCTION outside a procedure refuses it
+  checkLoaded(): void {
+    if (!this.out.some((w) => w === 0x0051 || w === 0x0058 || w === 0x0076)) return;
+    for (const { code } of decode([this.out])) {
+      if (code === 0x0058 || code === 0x0076) this.symbols.inProcedure = true;
+      else if (code === 0x0051) {
+        if (!this.symbols.inProcedure) throw new SyntaxFault(message(this.t, 0xa4));
+        this.symbols.inProcedure = false;
+      }
+    }
+  }
+
+  // 0203:868B: a refused line while loading stays in the code buffer as 000A, the error, the column and the
+  // line's text
+  keepRefused(): void {
+    const length = this.lexer.line.length + 1;
+    this.out.length = 0;
+    this.emit(0, 0x000a, 0, 0);
+    this.text(0, length);
+    this.emit(0x0008);
+  }
 }
 
 /**
@@ -1501,5 +1527,18 @@ export function parseLine(
   symbols.fill(line);
   const lexer = new Lexer(t, line, stubs, symbols, bind ? undefined : more);
   if (bind) lexer.mode = Mode.bind;
-  return new Parser(t, lexer).line();
+  const parser = new Parser(t, lexer);
+  const known = symbols.procedures.size;
+  try {
+    const words = parser.line();
+    if (!bind) parser.checkLoaded();
+    return words;
+  } catch (error) {
+    if (!bind) {
+      parser.keepRefused();
+      // a refused line leaves no procedure entry
+      for (const id of [...symbols.procedures.keys()].slice(known)) symbols.procedures.delete(id);
+    }
+    throw error;
+  }
 }

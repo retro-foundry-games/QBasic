@@ -190,6 +190,14 @@ field names are name-table offsets in both.
 | `00a6 len+2 column text` | `DATA`; the text includes its terminator, stored as 0 |
 | `00e3 len text`, `0097 len+2 column text` | `REM`, `'`; four or more of a byte are `0D count byte` (`3b56`) |
 
+## Refused lines while loading
+- A refused line stays in the code buffer as `indent, 000A, error, column, text, 0008`; the final emit returns to
+  `0203:868B`. Later odd-length text takes its pad byte from there, so every emit also writes the buffer.
+- It leaves no procedure entry behind.
+- After parsing, the loader scans the line for a list of tokens (`2258:04D4`) and runs a handler for each. A line
+  can be refused here, after its normal end-of-line emit (`0203:1F2D`). Transcribed: `END SUB`/`END FUNCTION`
+  outside a procedure (`89CE`). Not transcribed: the other handlers.
+
 Odd-length comment and DATA text is padded with whatever an earlier line left in the code buffer or the line
 buffer. Both are modelled.
 

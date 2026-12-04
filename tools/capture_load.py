@@ -29,18 +29,29 @@ def capture(src):
     m = QBasic(game, idle, cmdline="T.BAS", max_insns=1_500_000_000)
     word = lambda a: struct.unpack("<H", bytes(m.uc.mem_read(a, 2)))[0]
 
+    def on_read(*_):
+        state["ended"] = False
+
     def on_emit(uc, *_):
-        # the end-of-line emit is the one that returns to 0203:1F2D
+        # the end-of-line emit returns to 0203:1F2D; a rejected line ends with one that returns to 0203:868B,
+        # which can follow a 1F2D emit for the same line
         if uc.reg_read(UC_X86_REG_AX) != 0x0008:
             return
-        if bytes(uc.mem_read(uc.reg_read(UC_X86_REG_SS) * 16 + uc.reg_read(UC_X86_REG_SP), 2)) != b"\x2d\x1f":
+        ret = bytes(uc.mem_read(uc.reg_read(UC_X86_REG_SS) * 16 + uc.reg_read(UC_X86_REG_SP), 2))
+        if ret == b"\x8b\x86" and state.get("ended"):
+            pcode.pop()
+            state["ended"] = False
+        if ret != b"\x2d\x1f":
             return
+        state["ended"] = True
         ds = uc.reg_read(UC_X86_REG_DS) * 16
         start, ptr = word(ds + 0x7236), word(ds + 0x723A)
         code = bytes(uc.mem_read(ds + start, max(0, ptr - start)))
         pcode.append([f"{w:04x}" for (w,) in struct.iter_unpack("<H", code)] + ["0008"])
 
     emit = (m.psp_seg + 0x10 + 0x0203) * 16 + 0x3AE9
+    reader = (m.psp_seg + 0x10 + 0x0203) * 16 + 0x7B2D
+    m.uc.hook_add(UC_HOOK_CODE, on_read, None, reader, reader)
     m.uc.hook_add(UC_HOOK_CODE, on_emit, None, emit, emit)
     m.run()
     shutil.rmtree(game)

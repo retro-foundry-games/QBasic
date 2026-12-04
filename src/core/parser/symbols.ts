@@ -22,6 +22,8 @@ export class SymbolTables {
   printed = true;
   /** The code buffer's bytes, which keep what earlier lines left in them. */
   readonly code = new Uint8Array(0x10000);
+  /** Between a SUB or FUNCTION line and its END while a file loads. */
+  inProcedure = false;
   /** The line buffer, likewise. */
   readonly source = new Uint8Array(0x10000);
   /** DS:14AE, 09FC's flag; lives from line to line. */
