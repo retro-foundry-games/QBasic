@@ -1,0 +1,12 @@
+[project]
+name = "qbasic-tools"
+version = "0"
+requires-python = ">=3.9"
+dependencies = [
+  "dos-emulator @ git+https://github.com/borancar/dos_emulator@bfe70c0851a0f6069eb2ebf3eab37ac789bacc8e",
+  "capstone",
+  "unicorn",
+]
+
+[tool.uv]
+package = false

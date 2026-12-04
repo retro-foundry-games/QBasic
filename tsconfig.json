@@ -1,0 +1,17 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "src/core"
+    },
+    {
+      "path": "src/node"
+    },
+    {
+      "path": "src/web"
+    },
+    {
+      "path": "test"
+    }
+  ]
+}

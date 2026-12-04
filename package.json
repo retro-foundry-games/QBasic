@@ -1,0 +1,13 @@
+{
+  "name": "qbasic",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc -b",
+    "test": "tsc -b && node --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

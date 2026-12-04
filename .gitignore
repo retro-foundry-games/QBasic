@@ -1,0 +1,9 @@
+node_modules/
+dist/
+build/
+*.EXE
+*.HLP
+__pycache__/
+*.py[oc]
+.venv/
+test/examples/

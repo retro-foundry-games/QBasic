@@ -1,0 +1,21 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "../../dist/web",
+    "tsBuildInfoFile": "../../dist/web.tsbuildinfo",
+    "lib": [
+      "es2023",
+      "dom"
+    ],
+    "types": []
+  },
+  "include": [
+    "**/*.ts"
+  ],
+  "references": [
+    {
+      "path": "../core"
+    }
+  ]
+}
