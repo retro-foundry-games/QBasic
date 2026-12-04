@@ -219,7 +219,7 @@ buffer. Both are modelled.
 |---|---|
 | number scanning (`2258:0100`) | `number.ts`, written from captured p-code |
 | the procedure table (`6181`, `6348`) | ids `00f8h` + `2ch` n in order of first mention, as captured |
-| `INPUT` of four or more variables | `075d` leaves register contents in the extra words; throws |
+| where the code buffer lies | observed values; throws past 29 procedures or a 266-word line |
 | `46ee` default type in typed mode | always `SINGLE` |
 
 | `105c`, `2022`, `2039`: declaration bookkeeping | omitted; they write nothing into a line's p-code as far as read |
@@ -242,6 +242,13 @@ Messages are compressed in segment `0000` (`1a79`, `1aa7`: a Huffman tree at `00
 pointer per code at `00ef`). `3d70`-`3dac` join "Expected: " items with " or ". For a syntax error `3db4` walks
 the grammar from where it stood (`DS:1586`, `1588`) and `3dd3` lists what could have come; native routines have
 their item codes at `cs:2d4c`. `src/core/parser/messages.ts` and `parser.ts` transcribe these.
+
+## Loading
+`load.ts` reads lines as `7b2d` and `7bcd` do: no length limit, and a `_` outside strings, comments and `DATA`
+joins the next line (`1b56`). The join is made before tokenizing, so after a `_` inside a line, rather than at its
+end, name numbers can differ from the original's. A number too big for a line number, or with a fraction, is a name label
+(`092a`). `INPUT` of four or more variables leaves addresses in the code buffer in its extra words (`075d`,
+`04e8`). Where the buffer lies is not transcribed: `edd8h` as observed, `e8d0h` once the procedure table exists.
 
 ## Symbol tables
 Two tables. The name table has one entry per spelled name; the variable table has one per name and type, and its

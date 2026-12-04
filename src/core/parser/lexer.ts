@@ -24,6 +24,8 @@ export interface Token {
   data: number;
   /** Constants: DS:153A index and value words. Strings: index 8 and the length. */
   constant?: { type: number; words: number[] };
+  /** Constants: where the next token starts (DS:7214). */
+  end?: number;
   /** +B: the name stopped at a '.'. */
   dot?: boolean;
   /** +C bit 0: '.' was taken into the name. */
@@ -181,6 +183,7 @@ export class Lexer {
   private number(token: Token): Token {
     const { type, words, end } = this.stubs.number(this.line, this.at - 1);
     this.at = end;
+    token.end = end;
     token.kind = Kind.Constant;
     // +6: 1 INTEGER, 2 LONG, 3 SINGLE, 4 DOUBLE
     token.flags = [1, 1, 1, 2, 2, 2, 3, 4][type]!;

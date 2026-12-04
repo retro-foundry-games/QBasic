@@ -4,8 +4,7 @@
 // Two modes, as in the original (DS:157C bit 0). A loaded file's p-code names variables by name-table offset;
 // a typed line binds them to variable-table offsets, which is transcribed for scalars only.
 //
-// Not transcribed: the procedure table (procedure ids), ALIAS, $INCLUDE, FN names, '_' continuation, INPUT with four or more variables
-// after the prompt, editor error recovery and the original's error codes. They throw NotTranscribed, or
+// Not transcribed: the procedure table (procedure ids), ALIAS, $INCLUDE, FN names, '_' continuation, editor error recovery and the original's error codes. They throw NotTranscribed, or
 // SyntaxFault with the original's message. Numbers are scanned by number.ts, which is not transcribed either.
 import { u16, type Tables } from "./data.ts";
 import { message, tokenText } from "./messages.ts";
@@ -495,11 +494,16 @@ class Parser {
       flags |= n;
     }
     if (argument === 0x00c0) return this.emit(argument, flags);
-    // one word per two further items; the first holds the number of such words, and the others whatever the
-    // registers hold
+    // one word per two further items, each inserted in front of the last: the first holds the number of such
+    // words, and the others the register 04E8 leaves, which is the buffer's end before that insertion
     const extra = this.expressions >> 1;
-    if (extra > 1) throw new NotTranscribed("INPUT of four or more variables");
-    this.out.splice(this.marks.at(-1)!.at, 0, argument, this.expressions + 1, flags & 7, ...(extra ? [extra] : []));
+    const words = [argument, this.expressions + 1, flags & 7];
+    if (extra) {
+      const base = this.codeBase();
+      for (let k = extra; k >= 2; k--) words.push((base + 2 * (this.out.length + k - 1)) & 0xffff);
+      words.push(extra);
+    }
+    this.out.splice(this.marks.at(-1)!.at, 0, ...words);
   }
 
   // 0203:07BF: LINE's opcode, length of what its marks stand for, and B or BF
@@ -514,6 +518,14 @@ class Parser {
       else length += 2;
     }
     this.emit(length, box);
+  }
+
+  // Not transcribed: DS:7236, where the code buffer lies. Observed: it moves down 508h once the procedure
+  // table exists, for at least 29 entries.
+  private codeBase(): number {
+    const procedures = this.symbols.procedures.size;
+    if (procedures > 29 || this.out.length > 266) throw new NotTranscribed("where the code buffer lies");
+    return procedures ? 0xe8d0 : 0xedd8;
   }
 
   // 0203:0808: OPEN's mode word
@@ -571,8 +583,12 @@ class Parser {
     }
     if (type === 3 && words[1] === 0 && words[0]! <= 0xfff9)
       return { id: this.symbols.internNumber(words[0]!), named: false };
-    if (type === 3 || type === 6 || type === 7) throw new NotTranscribed("a number as a name label");
-    return undefined;
+    if (type !== 3 && type !== 6 && type !== 7) return undefined;
+    // 0203:092A: the number's text is the name of a label
+    const text = this.lexer.line.slice(token.position, token.end);
+    if (/[%&!#]$/.test(text)) throw new NotTranscribed("a label number with a type character");
+    if (text.length > 40) return undefined;
+    return { id: this.symbols.intern(text), named: true };
   }
 
   // 0203:095C
@@ -827,7 +843,8 @@ class Parser {
       flags |= 1;
       this.advance();
       if (low & 2) {
-        if (this.constantInteger() === undefined) this.error(2);
+        // 0203:11E4: the bound may be left out
+        this.constantInteger();
       } else if (low & 0x0c) {
         for (;;) {
           const start = this.out.length;
@@ -1135,9 +1152,13 @@ class Parser {
   // 0203:09FC: what follows THEN (005D), ELSE (0049) or GOTO (-1)
   private branch(word: number): Result {
     const label = this.lineNumber();
+    // 0203:0A09: after THEN or ELSE a label that is a name is refused
+    if (label?.named && word !== -1) this.expected(0x92);
     if (!label) {
       if (word !== -1) {
-        this.emit(word === 0x0049 && this.symbols.branched ? 0x004c : word, 0);
+        // after a branch to a label, ELSE is one word
+        if (word === 0x0049 && this.symbols.branched) this.emit(0x004c);
+        else this.emit(word, 0);
         const result = this.statements();
         this.symbols.branched = false;
         return result < 0 ? -1 : 1;
