@@ -198,7 +198,7 @@ buffer. Both are modelled.
 
 | transcribed | scope |
 |---|---|
-| `19e2`, `1a7c`, `1ba6` | keyword lookup, tokenizer, names and the `.` rules; not `GO TO`, `_` |
+| `19e2`, `1a7c`, `1ba6` | keyword lookup, tokenizer, names and the `.` rules; not `GO TO` |
 | `15da`, `170e`, `1596`, `1503`, `059d`, `0703` | `SUB`, `FUNCTION`, `DECLARE`, `DEF FN`, `CALL` |
 | `2378`-`2385`, `07bf` | `LINE`'s `B`, `BF` |
 | `1d2d`, `1d6b`, `1d86`, `1dbc` | token ring and rescanning |
@@ -244,9 +244,10 @@ the grammar from where it stood (`DS:1586`, `1588`) and `3dd3` lists what could 
 their item codes at `cs:2d4c`. `src/core/parser/messages.ts` and `parser.ts` transcribe these.
 
 ## Loading
-`load.ts` reads lines as `7b2d` and `7bcd` do: no length limit, and a `_` outside strings, comments and `DATA`
-joins the next line (`1b56`). The join is made before tokenizing, so after a `_` inside a line, rather than at its
-end, name numbers can differ from the original's. A number too big for a line number, or with a fraction, is a name label
+`load.ts` reads lines as `7b2d` does, with no length limit. A `_` the tokenizer meets while loading is replaced,
+with all that follows it, by the next line (`1b56`, `7bcd`), and the scan goes on. `parseLine` takes the next
+line through a callback. The first error of a line reads on to the end of the statement (`3d43`), so a `_` there still
+takes the next line. `test/load/` holds captures of these cases. A number too big for a line number, or with a fraction, is a name label
 (`092a`). `INPUT` of four or more variables leaves addresses in the code buffer in its extra words (`075d`,
 `04e8`). Where the buffer lies is not transcribed: `edd8h` as observed, `e8d0h` once the procedure table exists.
 
@@ -279,5 +280,6 @@ The TypeScript tables equal the original's byte for byte at the end of each capt
 ## Not established
 - How `ffff` slots are filled.
 - Where the initial name-table free pointer (`56h`) comes from.
-- How the editor turns p-code back into text (`2731` is the likely place, not read).
+- How the editor turns p-code back into text (not read). `2731`, once guessed to be this, is the compiler:
+  see `docs/COMPILER.md`.
 - Compile-time checks made after parsing (for example, a string expression in `CONST`).

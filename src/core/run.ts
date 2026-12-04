@@ -17,7 +17,10 @@ const STEPS = 2_000_000;
 export function loadProgram(t: Tables, source: string): { pcode: number[][]; symbols: SymbolTables } {
   const symbols = new SymbolTables();
   const lines = readLines(source);
-  const pcode = lines.map((line) => parseLine(t, symbols, line, { number: scanNumber }, false));
+  const pcode: number[][] = [];
+  let at = 0;
+  const next = (): string | undefined => lines[at++];
+  while (at < lines.length) pcode.push(parseLine(t, symbols, next()!, { number: scanNumber }, false, next));
   return { pcode, symbols };
 }
 

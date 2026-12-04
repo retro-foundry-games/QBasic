@@ -4,7 +4,7 @@
 // Two modes, as in the original (DS:157C bit 0). A loaded file's p-code names variables by name-table offset;
 // a typed line binds them to variable-table offsets, which is transcribed for scalars only.
 //
-// Not transcribed: the procedure table (procedure ids), ALIAS, $INCLUDE, FN names, '_' continuation, editor error recovery and the original's error codes. They throw NotTranscribed, or
+// Not transcribed: the procedure table (procedure ids), ALIAS, $INCLUDE, FN names, editor error recovery and the original's error codes. They throw NotTranscribed, or
 // SyntaxFault with the original's message. Numbers are scanned by number.ts, which is not transcribed either.
 import { u16, type Tables } from "./data.ts";
 import { message, tokenText } from "./messages.ts";
@@ -127,13 +127,21 @@ class Parser {
     this.symbols.code[2 * at + 1] = word >> 8;
   }
 
+  // 0203:3D43: the first error of a line reads on to the end of the statement, so that a '_' there still takes
+  // the next line
+  private skipStatement(): void {
+    while (!this.atStatementEnd()) this.advance();
+  }
+
   // 0203:3D30: an error by its number
   private error(code: number): never {
+    if (!this.dialog) this.skipStatement();
     throw new SyntaxFault(message(this.t, code));
   }
 
   // 0203:3D70: another thing that could have come: "Expected: " in front of the first, " or " after
   private item(text: string): void {
+    if (!this.dialog) this.skipStatement();
     this.dialog += message(this.t, this.dialog ? 0x8b : 0x8a) + text;
   }
 
@@ -1478,17 +1486,20 @@ class Parser {
   }
 }
 
-/** One line of source to p-code. `bind` is the editor's mode; a loaded file is parsed without it. */
+/**
+ * One line of source to p-code. `bind` is the editor's mode; a loaded file is parsed without it. `more` hands
+ * over the file's next line when the tokenizer meets a '_', which only happens while loading.
+ */
 export function parseLine(
   t: Tables,
   symbols: SymbolTables,
   line: string,
   stubs: Stubs = { number: scanNumber },
   bind = true,
+  more?: () => string | undefined,
 ): number[] {
-  for (let i = 0; i < line.length; i++) symbols.source[i] = line.charCodeAt(i) & 0xff;
-  symbols.source[line.length] = 0;
-  const lexer = new Lexer(t, line, stubs, symbols);
+  symbols.fill(line);
+  const lexer = new Lexer(t, line, stubs, symbols, bind ? undefined : more);
   if (bind) lexer.mode = Mode.bind;
   return new Parser(t, lexer).line();
 }

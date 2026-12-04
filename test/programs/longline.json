@@ -88,7 +88,7 @@
    ]
   },
   {
-   "text": "x$ = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "text": "cx$ = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
    "pcode": [
     "0000",
     "016d",
@@ -244,7 +244,7 @@
     "6161",
     "6161",
     "140c",
-    "0056",
+    "0074",
     "0008"
    ]
   },
@@ -871,7 +871,7 @@
     "0000",
     "0564",
     "000c",
-    "006f",
+    "007a",
     "0008"
    ]
   }
@@ -886,7 +886,7 @@
   "\u2502z = 2                                                                         \u2591",
   "\u2502a$ = \"_\"                                                                      \u2591",
   "\u2502b = 1                                                                         \u2591",
-  "\u2502x$ = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u2591",
+  "\u2502cx$ = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u2591",
   "\u2502PRINT 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + \u2591",
   "\u2502REM q w q w q w q w q w q w q w q w q w q w q w q w q w q w q w q w q w q w q \u2591",
   "\u2502done = 1                                                                      \u2591",

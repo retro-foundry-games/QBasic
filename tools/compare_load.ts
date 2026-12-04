@@ -13,14 +13,19 @@ function load(tables: ReturnType<typeof loadTables>, source: string): { pcode: s
   const symbols = new SymbolTables();
   const pcode: string[] = [];
   const refused: string[] = [];
-  readLines(source).forEach((line, i) => {
+  const file = readLines(source);
+  let at = 0;
+  // the tokenizer takes further lines itself where a '_' continues one
+  const next = (): string | undefined => file[at++];
+  while (at < file.length) {
+    const number = at + 1;
     try {
-      const words = parseLine(tables, symbols, line, { number: scanNumber }, false);
+      const words = parseLine(tables, symbols, next()!, { number: scanNumber }, false, next);
       pcode.push(words.map((w) => w.toString(16).padStart(4, "0")).join(" "));
     } catch (error) {
-      refused.push(`line ${i + 1}: ${(error as Error).message}`);
+      refused.push(`line ${number}: ${(error as Error).message}`);
     }
-  });
+  }
   return { pcode, refused };
 }
 

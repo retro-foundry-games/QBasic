@@ -100,11 +100,20 @@ export class Lexer {
   /** DS:157C */
   mode = 0;
   private readonly t: Tables;
-  readonly line: string;
+  line: string;
+  /** DS:1798: set while a file loads; gives the file's next line, for a '_'. */
+  private readonly more: (() => string | undefined) | undefined;
   private readonly stubs: Stubs;
   readonly symbols: SymbolTables;
 
-  constructor(t: Tables, line: string, stubs: Stubs, symbols: SymbolTables) {
+  constructor(
+    t: Tables,
+    line: string,
+    stubs: Stubs,
+    symbols: SymbolTables,
+    more?: () => string | undefined,
+  ) {
+    this.more = more;
     this.symbols = symbols;
     this.t = t;
     this.line = line;
@@ -146,7 +155,14 @@ export class Lexer {
       token.id = 7;
       return token;
     }
-    if (cls === 6) return this.other(token, c);
+    if (cls === 6) {
+      // 0203:1B4A, 0203:1B56: '_' gives way, with all that follows it, to the next line, and the scan goes on
+      if (c === 0x5f && this.more) {
+        this.splice(this.at - 1);
+        return this.next();
+      }
+      return this.other(token, c);
+    }
     if (cls === 7) {
       // 1B8C: '?' is PRINT
       return { ...findKeyword(this.t, "PRINT", false)!, position: token.position };
@@ -173,7 +189,14 @@ export class Lexer {
     return token;
   }
 
-  // 0203:1B43, without the '_' continuation
+  // 0203:7BCD: the next line is read into the line buffer at `at`; past the file's end nothing is added
+  private splice(at: number): void {
+    this.line = this.line.slice(0, at) + (this.more!() ?? "");
+    this.at = at;
+    this.symbols.fill(this.line, at);
+  }
+
+  // 0203:1B43
   private other(token: Token, c: number): Token {
     token.kind = Kind.Other;
     token.id = c;

@@ -13,11 +13,12 @@ const DIR = "test/programs";
 // output depends on the emulated machine: its stdout is redirected, so neither PRINT nor LOCATE moves the other's
 // position; INKEY$ returns a key; MKDIR fails. loadcases.bas is for the p-code: arrays in COMMON do not run;
 // longline.bas likewise, for the loader's line joining
-const OUTPUT_DIFFERS = new Set(["cursor.bas", "key.bas", "dirs.bas", "layout.bas", "loadcases.bas", "longline.bas"]);
+const OUTPUT_DIFFERS = new Set(["cursor.bas", "key.bas", "dirs.bas", "layout.bas", "loadcases.bas", "longline.bas", "continue.bas"]);
 
 test("loaded files parse and run as the original did", { skip }, async (t) => {
   const tables = loadTables(readFileSync(IMAGE), JSON.parse(readFileSync(RUNTIME, "utf8")));
-  for (const file of readdirSync(DIR).filter((f) => f.endsWith(".bas"))) {
+  // refused.bas has lines the original refuses; test/load.test.ts checks it
+  for (const file of readdirSync(DIR).filter((f) => f.endsWith(".bas") && f !== "refused.bas")) {
     const source = readFileSync(`${DIR}/${file}`, "latin1");
     const original = JSON.parse(readFileSync(`${DIR}/${file.replace(".bas", ".json")}`, "utf8")) as {
       output: string;

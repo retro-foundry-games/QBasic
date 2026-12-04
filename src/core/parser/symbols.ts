@@ -50,6 +50,12 @@ export class SymbolTables {
     return id;
   }
 
+  /** Put a line, from `at` on, into the line buffer. */
+  fill(line: string, at = 0): void {
+    for (let i = at; i < line.length; i++) this.source[i] = line.charCodeAt(i) & 0xff;
+    this.source[line.length] = 0;
+  }
+
   nameFlags(at: number): number {
     return this.names[at + 2]!;
   }
