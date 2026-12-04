@@ -22,6 +22,13 @@ export class SymbolTables {
   printed = true;
   /** The code buffer's bytes, which keep what earlier lines left in them. */
   readonly code = new Uint8Array(0x10000);
+  /** Names marked as record variables (flag 8), in order; a refused line takes its marks back. */
+  readonly recordMarks: number[] = [];
+
+  unmarkRecords(from: number): void {
+    for (const at of this.recordMarks.splice(from)) this.names[at + 2]! &= ~8;
+  }
+
   /** Between a SUB or FUNCTION line and its END while a file loads. */
   inProcedure = false;
   /** The line buffer, likewise. */
@@ -64,6 +71,7 @@ export class SymbolTables {
 
   // 0203:578E
   setNameFlag(at: number, flag: number): void {
+    if (flag & 8 && !(this.names[at + 2]! & 8)) this.recordMarks.push(at);
     this.names[at + 2]! |= flag;
   }
 

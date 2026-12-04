@@ -193,7 +193,7 @@ field names are name-table offsets in both.
 ## Refused lines while loading
 - A refused line stays in the code buffer as `indent, 000A, error, column, text, 0008`; the final emit returns to
   `0203:868B`. Later odd-length text takes its pad byte from there, so every emit also writes the buffer.
-- It leaves no procedure entry behind.
+- It leaves no procedure entry behind, and takes back any record-variable mark (name flag 8) it set.
 - After parsing, the loader scans the line for a list of tokens (`2258:04D4`) and runs a handler for each. A line
   can be refused here, after its normal end-of-line emit (`0203:1F2D`). Transcribed: `END SUB`/`END FUNCTION`
   outside a procedure (`89CE`). Not transcribed: the other handlers.

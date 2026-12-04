@@ -1529,6 +1529,7 @@ export function parseLine(
   if (bind) lexer.mode = Mode.bind;
   const parser = new Parser(t, lexer);
   const known = symbols.procedures.size;
+  const marked = symbols.recordMarks.length;
   try {
     const words = parser.line();
     if (!bind) parser.checkLoaded();
@@ -1536,7 +1537,8 @@ export function parseLine(
   } catch (error) {
     if (!bind) {
       parser.keepRefused();
-      // a refused line leaves no procedure entry
+      // a refused line leaves no procedure entry and no record mark
+      symbols.unmarkRecords(marked);
       for (const id of [...symbols.procedures.keys()].slice(known)) symbols.procedures.delete(id);
     }
     throw error;
