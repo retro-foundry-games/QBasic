@@ -2,7 +2,27 @@
 //   node tools/compare_load.ts DIR
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { loadTables } from "../src/core/parser/data.ts";
-import { loadProgram } from "../src/core/run.ts";
+import { readLines } from "../src/core/parser/load.ts";
+import { scanNumber } from "../src/core/parser/number.ts";
+import { parseLine } from "../src/core/parser/parser.ts";
+import { SymbolTables } from "../src/core/parser/symbols.ts";
+
+
+// line by line as the original loads: a refused line is reported and left out, the rest still load
+function load(tables: ReturnType<typeof loadTables>, source: string): { pcode: string[]; refused: string[] } {
+  const symbols = new SymbolTables();
+  const pcode: string[] = [];
+  const refused: string[] = [];
+  readLines(source).forEach((line, i) => {
+    try {
+      const words = parseLine(tables, symbols, line, { number: scanNumber }, false);
+      pcode.push(words.map((w) => w.toString(16).padStart(4, "0")).join(" "));
+    } catch (error) {
+      refused.push(`line ${i + 1}: ${(error as Error).message}`);
+    }
+  });
+  return { pcode, refused };
+}
 
 const dir = process.argv[2]!;
 const t = loadTables(readFileSync("build/QBASIC.img"), JSON.parse(readFileSync("build/parser_tables.json", "utf8")));
@@ -14,18 +34,14 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith(".bas")).sort()) {
   const want: string[] = JSON.parse(readFileSync(json, "utf8")).lines.map((l: string[]) => l.join(" "));
   files++;
   lines += want.length;
-  try {
-    const hex = loadProgram(t, readFileSync(`${dir}/${file}`, "latin1")).pcode.map((l) =>
-      l.map((w) => w.toString(16).padStart(4, "0")).join(" "));
-    const good = want.filter((w, i) => hex[i] === w).length;
-    matching += good;
-    if (good === want.length && hex.length === want.length) identical++;
-    else {
-      const bad = want.findIndex((w, i) => hex[i] !== w);
-      console.log(`${file} ${names[file] ?? ""}: ${good}/${want.length}, first at ${bad}\n  want ${want[bad]}\n  got  ${hex[bad]}`);
-    }
-  } catch (error) {
-    console.log(`${file} ${names[file] ?? ""}: original recorded ${want.length} lines; ${(error as Error).message}`);
+  const got = load(t, readFileSync(`${dir}/${file}`, "latin1"));
+  const good = want.filter((w, i) => got.pcode[i] === w).length;
+  matching += good;
+  if (good === want.length && got.pcode.length === want.length) identical++;
+  else {
+    const bad = want.findIndex((w, i) => got.pcode[i] !== w);
+    console.log(`${file} ${names[file] ?? ""}: ${good}/${want.length}, first at ${bad}\n  want ${want[bad]}\n  got  ${got.pcode[bad]}`);
   }
+  for (const r of got.refused) console.log(`${file} ${names[file] ?? ""}: refused ${r}`);
 }
 console.log(`files ${files}, p-code identical ${identical}; lines ${lines}, matching ${matching}`);
