@@ -1,0 +1,10 @@
+SCREEN 7
+DIM a&(300)
+CIRCLE (20, 20), 15, 12
+PAINT (20, 20), 9, 12
+GET (3, 3)-(38, 33), a&
+PUT (101, 51), a&, PSET
+PUT (150, 51), a&, PRESET
+LINE (200, 40)-(260, 100), 6, BF
+PUT (210, 51), a&, XOR
+DO: LOOP

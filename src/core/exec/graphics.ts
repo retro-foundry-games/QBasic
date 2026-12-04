@@ -1,26 +1,57 @@
 // Graphics, drawn into a buffer of one attribute per pixel.
 //
-// Transcribed from segment 14FB: line clipping (3D57, 6914, 3DB4), the order of a box's sides (3CC7) and
-// Bresenham's stepping with the style word (3E67, 44C4).
+// Transcribed from segment 14FB: line clipping (3D57, 6914, 3DB4), the order of a box's sides (3CC7),
+// Bresenham's stepping with the style word (3E67, 44C4), CIRCLE with its aspect and arcs (1B46, 1ADB, 1C69,
+// 1CEA-1E1A).
 // Not transcribed: modes, colours, VIEW, WINDOW and PMAP (the original's coordinate mapping is floating point),
-// filling, PSET and POINT. CIRCLE, PAINT, DRAW, GET and PUT are not implemented.
-import { fail, roundEven, unsupported } from "./values.ts";
+// PSET, POINT, BF, PAINT, GET, PUT and text.
+import { fail, roundEven } from "./values.ts";
 
 interface Mode {
   width: number;
   height: number;
   attributes: number;
   pages: number;
+  /** DS:1A51, DS:1A53: the default CIRCLE aspect as y and x multipliers in 256ths. */
+  aspect: [number, number];
+  /** Height of a character cell. */
+  cell: number;
+  /** Bits of one pixel in a byte of GET's and PAINT's images; planes stored one after another. */
+  bits: number;
+  planes: number;
 }
 
 // Not transcribed: the EGA/VGA modes the captures cover
+const mode = (
+  width: number,
+  height: number,
+  attributes: number,
+  pages: number,
+  aspect: [number, number],
+  cell: number,
+  bits: number,
+  planes: number,
+): Mode => ({ width, height, attributes, pages, aspect, cell, bits, planes });
+
+// the aspects were read from the running original; SCREEN 10 needs a monochrome display
 const MODES: Record<number, Mode> = {
-  1: { width: 320, height: 200, attributes: 4, pages: 1 },
-  2: { width: 640, height: 200, attributes: 2, pages: 1 },
-  7: { width: 320, height: 200, attributes: 16, pages: 8 },
-  8: { width: 640, height: 200, attributes: 16, pages: 4 },
-  9: { width: 640, height: 350, attributes: 16, pages: 2 },
+  1: mode(320, 200, 4, 1, [0xd5, 0x133], 8, 2, 1),
+  2: mode(640, 200, 2, 1, [0x6b, 0x266], 8, 1, 1),
+  7: mode(320, 200, 16, 8, [0xd5, 0x133], 8, 1, 4),
+  8: mode(640, 200, 16, 4, [0x6b, 0x266], 8, 1, 4),
+  9: mode(640, 350, 16, 2, [0xbb, 0x15f], 14, 1, 4),
+  11: mode(640, 480, 2, 1, [0x100, 0x100], 16, 1, 1),
+  12: mode(640, 480, 16, 1, [0x100, 0x100], 16, 1, 4),
+  13: mode(320, 200, 256, 1, [0xd5, 0x133], 8, 8, 1),
 };
+
+export interface Arc {
+  start?: number;
+  end?: number;
+  aspect?: number;
+}
+
+export type Action = "pset" | "preset" | "and" | "or" | "xor";
 
 const short = (v: number): number => (v >= -32768 && v <= 32767 ? v : fail("Overflow"));
 
@@ -41,9 +72,10 @@ export class Graphics {
 
   // Not transcribed
   constructor(number: number) {
-    this.mode = MODES[number] ?? unsupported(`SCREEN ${number}`);
+    // 3 to 6 need other adapters, 10 a monochrome display
+    this.mode = MODES[number] ?? fail("Illegal function call");
     this.pages = Array.from({ length: this.mode.pages }, () => new Uint8Array(this.mode.width * this.mode.height));
-    this.foreground = this.mode.attributes - 1;
+    this.foreground = number === 13 ? 15 : this.mode.attributes - 1;
     this.palette = Array.from({ length: this.mode.attributes }, (_, i) => i);
     this.view = this.whole();
     this.centre();
@@ -99,9 +131,9 @@ export class Graphics {
     const v = this.view;
     const w = this.window;
     if (!w) return v.relative ? [px - v.left, py - v.top] : [px, py];
-    const [sx, sy] = this.scale();
-    const down = (py - v.top) / sy;
-    return [Math.fround(w.x1 + (px - v.left) / sx), Math.fround(w.screen ? w.y1 + down : w.y2 - down)];
+    const down = ((py - v.top) * (w.y2 - w.y1)) / (v.bottom - v.top);
+    const across = ((px - v.left) * (w.x2 - w.x1)) / (v.right - v.left);
+    return [Math.fround(w.x1 + across), Math.fround(w.screen ? w.y1 + down : w.y2 - down)];
   }
 
   // Not transcribed: PMAP 0 and 1 go to physical coordinates, 2 and 3 back
@@ -153,6 +185,16 @@ export class Graphics {
     if (what === 2) return this.x;
     if (what === 3) return this.y;
     return fail("Illegal function call");
+  }
+
+  // a line between physical points, for DRAW
+  pixelLine(from: number[], to: number[], colour: number): void {
+    this.segment(from, to, colour, 0xffff);
+  }
+
+  // Not transcribed
+  moveTo([px, py]: [number, number]): void {
+    [this.x, this.y] = this.logical(px, py);
   }
 
   // 14fb:6914
@@ -302,5 +344,224 @@ export class Graphics {
   copyPage(from: number, to: number): void {
     const source = this.pages[from] ?? fail("Illegal function call");
     (this.pages[to] ?? fail("Illegal function call")).set(source);
+  }
+
+  // 14FB:1C69: an angle as a count of pixels round the circle. Eighths alternate between counting up in the
+  // sine and down to the cosine.
+  private arcIndex(angle: number, radius: number, eighth: number): number {
+    const v = Math.floor(angle * Math.fround(4 / Math.PI)) + 1;
+    let part = Math.abs((v >> 1) & 1 ? Math.cos(angle) : Math.sin(angle));
+    if (!(v & 1)) part = -part;
+    return roundEven(part * radius + (v & ~1) * eighth);
+  }
+
+  // 14FB:1B46, 14FB:1ADB, 14FB:1CEA, 14FB:1D35, 14FB:1D87
+  circle(x: number, y: number, radius: number, colour: number, arc: Arc = {}): void {
+    if (radius < 0) fail("Illegal function call");
+    const w = this.window;
+    const r = short(roundEven(w ? radius * Math.abs(this.scale()[0]) : radius));
+    const eighth = roundEven(r * Math.fround(Math.SQRT1_2));
+    let factor: number;
+    let wide = false;
+    if (arc.aspect === undefined) {
+      [factor] = this.mode.aspect;
+      if (factor > 0xff) {
+        factor = this.mode.aspect[1];
+        wide = true;
+      }
+    } else {
+      let a = Math.fround(arc.aspect);
+      if (a > 1) {
+        wide = true;
+        a = 1 / a;
+      }
+      const f = roundEven(a * 256) & 0xffff;
+      factor = !(f & 0xff) && f >> 8 ? (f & 0xff) | 0x100 : f & 0xff;
+    }
+    const [cx, cy] = this.physical(x, y);
+    this.x = x;
+    this.y = y;
+    // bit 0 a radius at the low end, bit 7 at the high end; bits 1 and 6 once drawn
+    let flags = 0;
+    const index = (angle: number, bit: number): number => {
+      const a = Math.fround(angle);
+      if (a < 0) flags |= bit;
+      if (Math.abs(a) > Math.fround(2 * Math.PI)) fail("Illegal function call");
+      return this.arcIndex(Math.abs(a), r, eighth);
+    };
+    let low = arc.start === undefined ? 0 : index(arc.start, 1);
+    let high = 0xffff;
+    let outside = false;
+    if (arc.end !== undefined) {
+      high = index(arc.end, 0x80);
+      if (high < low) {
+        [low, high] = [high, low];
+        outside = true;
+        if (flags ^ 0x81 && flags) flags ^= 0x81;
+      }
+      if (low === high && flags & 0x81) flags |= 0x81;
+    }
+    const arced = arc.start !== undefined || arc.end !== undefined;
+    const scaled = (v: number): number => (v * factor + 0x80) >> 8;
+    const point = (dx: number, dy: number, at: number): void => {
+      const px = cx + dx;
+      const py = cy + dy;
+      if (arced) {
+        if (at === low) {
+          if (flags & 1) {
+            if (!(flags & 2)) {
+              flags |= 2;
+              this.segment([cx, cy], [px, py], colour, 0xffff);
+            }
+            return;
+          }
+        } else if (at < low) {
+          if (!outside) return;
+        } else if (at === high) {
+          if (flags & 0x80) {
+            if (!(flags & 0x40)) {
+              flags |= 0x40;
+              this.segment([cx, cy], [px, py], colour, 0xffff);
+            }
+            return;
+          }
+        } else if (at < high ? outside : !outside) return;
+      }
+      this.plot(px, py, colour);
+    };
+    let major = r;
+    let minor = 0;
+    let error = 1 - r;
+    for (;;) {
+      const si = wide ? scaled(major) : major;
+      const di = wide ? -minor : -scaled(minor);
+      const a = wide ? scaled(minor) : minor;
+      const b = wide ? major : scaled(major);
+      for (let k = 0; k < 4; k++) {
+        const [dx, dy] = [[si, di], [-a, -b], [-si, -di], [a, b]][k] as [number, number];
+        point(dx, dy, 2 * eighth * k + minor);
+      }
+      for (let k = 0; k < 4; k++) {
+        const [dx, dy] = [[a, -b], [-si, di], [-a, b], [si, -di]][k] as [number, number];
+        point(dx, dy, 2 * eighth * (k + 1) - minor);
+      }
+      if (minor >= major) break;
+      if (error >= 0) {
+        error += 2 - 2 * major;
+        major--;
+      }
+      error += 2 * minor + 3;
+      minor++;
+    }
+  }
+
+  // Not transcribed: the attribute a PAINT tile gives a pixel
+  private tiled(tile: string, px: number, py: number): number {
+    const { bits, planes } = this.mode;
+    const rows = Math.max(1, Math.floor(tile.length / planes));
+    const row = py % rows;
+    const byte = (p: number): number => tile.charCodeAt(row * planes + p) || 0;
+    if (bits === 8) return byte(0);
+    const per = 8 / bits;
+    const shift = (per - 1 - (px % per)) * bits;
+    let value = 0;
+    for (let p = 0; p < planes; p++) value |= ((byte(p) >> shift) & ((1 << bits) - 1)) << p;
+    return value;
+  }
+
+  // Not transcribed: fills the pixels joined to the start that are not the border. The original's span
+  // routine (14FB:4800 onwards) was not read; with a tile and a background argument it may differ.
+  paint(x: number, y: number, paint: number | string, border: number): void {
+    this.x = x;
+    this.y = y;
+    const [sx, sy] = this.physical(x, y);
+    const { width } = this.mode;
+    const seen = new Uint8Array(width * this.mode.height);
+    const todo: [number, number][] = [[sx, sy]];
+    while (todo.length) {
+      const [px, py] = todo.pop()!;
+      const at = py * width + px;
+      if (!this.inside(px, py) || seen[at] || this.pixels[at] === border) continue;
+      seen[at] = 1;
+      todo.push([px + 1, py], [px - 1, py], [px, py + 1], [px, py - 1]);
+    }
+    for (let at = 0; at < seen.length; at++)
+      if (seen[at])
+        this.pixels[at] = typeof paint === "number" ? paint : this.tiled(paint, at % width, Math.floor(at / width));
+  }
+
+  // Not transcribed: GET's image: width in bits, height, then each row, a plane at a time
+  get(x1: number, y1: number, x2: number, y2: number): number[] {
+    const [a, b] = this.physical(x1, y1);
+    const [c, d] = this.physical(x2, y2);
+    this.x = x2;
+    this.y = y2;
+    const [left, top, right, bottom] = [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)];
+    if (!this.inside(left, top) || !this.inside(right, bottom)) fail("Illegal function call");
+    const { bits, planes, width } = this.mode;
+    const w = right - left + 1;
+    const h = bottom - top + 1;
+    const stride = Math.ceil((w * bits) / 8);
+    const out = [(w * bits) & 0xff, (w * bits) >> 8, h & 0xff, h >> 8];
+    for (let row = top; row <= bottom; row++)
+      for (let p = 0; p < planes; p++) {
+        const bytes = new Array<number>(stride).fill(0);
+        for (let i = 0; i < w; i++) {
+          const value = this.pixels[row * width + left + i]!;
+          const part = planes > 1 ? (value >> p) & 1 : value;
+          bytes[Math.floor((i * bits) / 8)]! |= part << (8 - bits - ((i * bits) % 8));
+        }
+        out.push(...bytes);
+      }
+    return out;
+  }
+
+  // Not transcribed
+  put(x: number, y: number, image: (at: number) => number, action: Action): void {
+    const [left, top] = this.physical(x, y);
+    this.x = x;
+    this.y = y;
+    const { bits, planes, width, attributes } = this.mode;
+    const w = (image(0) | (image(1) << 8)) / bits;
+    const h = image(2) | (image(3) << 8);
+    if (!Number.isInteger(w) || w < 1 || h < 1) fail("Illegal function call");
+    if (!this.inside(left, top) || !this.inside(left + w - 1, top + h - 1)) fail("Illegal function call");
+    const stride = Math.ceil((w * bits) / 8);
+    for (let row = 0; row < h; row++)
+      for (let i = 0; i < w; i++) {
+        let value = 0;
+        for (let p = 0; p < planes; p++) {
+          const byte = image(4 + (row * planes + p) * stride + Math.floor((i * bits) / 8));
+          value |= ((byte >> (8 - bits - ((i * bits) % 8))) & ((1 << bits) - 1)) << p;
+        }
+        const at = (top + row) * width + left + i;
+        const old = this.pixels[at]!;
+        this.pixels[at] = {
+          pset: value,
+          preset: value ^ (attributes - 1),
+          and: old & value,
+          or: old | value,
+          xor: old ^ value,
+        }[action];
+      }
+  }
+
+  // a character cell of a graphics mode, as the video BIOS draws it: set bits in the colour, the rest 0
+  character(row: number, column: number, glyph: Uint8Array, colour: number): void {
+    const h = this.mode.cell;
+    for (let dy = 0; dy < h; dy++)
+      for (let dx = 0; dx < 8; dx++) {
+        const px = column * 8 + dx;
+        const py = row * h + dy;
+        if (px < this.mode.width && py < this.mode.height)
+          this.pixels[py * this.mode.width + px] = glyph[dy]! & (0x80 >> dx) ? colour : 0;
+      }
+  }
+
+  // Not transcribed: text rows `top` to `bottom` move up one
+  scroll(top: number, bottom: number): void {
+    const line = this.mode.width * this.mode.cell;
+    this.pixels.copyWithin(top * line, (top + 1) * line, (bottom + 1) * line);
+    this.pixels.fill(0, bottom * line, (bottom + 1) * line);
   }
 }

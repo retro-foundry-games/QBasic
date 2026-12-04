@@ -52,6 +52,7 @@ export class OpenFile {
 
   // Not transcribed
   write(bytes: number[]): void {
+    if (bytes.some((b) => b > 0xff)) unsupported("the bytes of VARPTR$");
     while (this.data.length < this.at) this.data.push(0);
     for (const b of bytes) this.data[this.at++] = b;
   }

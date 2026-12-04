@@ -1,0 +1,4 @@
+SCREEN 13
+LINE (10, 10)-(300, 190), 15, B
+PAINT (20, 20), CHR$(1) + CHR$(2) + CHR$(3), 15
+DO: LOOP

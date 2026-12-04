@@ -1,0 +1,11 @@
+SCREEN 1
+COLOR 1, 0
+DIM p&(3)
+p&(1) = 12: p&(2) = -1
+PALETTE USING p&(0)
+PALETTE 2, 5
+LINE (0, 0)-(100, 100), 2
+PRINT "x"
+COLOR , 1
+CIRCLE (100, 100), 20
+DO: LOOP

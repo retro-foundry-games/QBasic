@@ -7,7 +7,8 @@
 import type { SymbolTables } from "../parser/symbols.ts";
 import { decode, text, type Op } from "./decode.ts";
 import { Access, FileSystem, type Devices, type OpenFile } from "./files.ts";
-import { Graphics } from "./graphics.ts";
+import { draw, newPen } from "./draw.ts";
+import { Graphics, type Action, type Arc } from "./graphics.ts";
 import type { Host } from "./host.ts";
 import { dataItems, isCaseLine, keyOf, link, type Proc, type Program, type TypeDef, type VarType } from "./link.ts";
 import { TextStream } from "./stream.ts";
@@ -113,7 +114,7 @@ const NOT_IMPLEMENTED: Record<number, string> = {
   0x00f7: "VIEW SCREEN", 0x00fb: "WINDOW", 0x00fc: "WINDOW", 0x00fd: "WINDOW", 0x0116: "ERDEV",
   0x011d: "FRE", 0x0121: "INP", 0x0127: "IOCTL$", 0x013b: "PEEK", 0x013e: "PMAP", 0x013f: "POINT",
   0x0146: "SADD", 0x0149: "SEEK", 0x014a: "SETMEM", 0x014c: "SHELL function", 0x015b: "VARPTR",
-  0x015c: "VARPTR$", 0x015d: "VARSEG",
+  0x015d: "VARSEG",
 };
 
 // two-operand operators
@@ -167,8 +168,12 @@ export class Machine {
   private inputFile: OpenFile | undefined;
   private dataNext = 0;
   private optionBase = 0;
+  private readonly pointed: Cell[] = [];
   private segment: number | undefined;
   private graphics: Graphics | undefined;
+  private textMissing = false;
+  private pen = newPen();
+  private arc: Arc = {};
   private screenNumber = 0;
   private date: { year: number; month: number; day: number } | undefined;
   private offset = 0;
@@ -194,6 +199,7 @@ export class Machine {
     this.program = link(this.ops, symbols);
     this.starts = new Set(this.program.starts);
     this.screen = new TextStream((s) => {
+      if (/[\u0100-\uffff]/.test(s)) unsupported("the bytes of VARPTR$");
       this.output += s;
       this.moveCursor(s);
     });
@@ -218,14 +224,32 @@ export class Machine {
   // Not transcribed
   private moveCursor(s: string): void {
     for (const c of s) {
-      if (c !== "\r" && c !== "\n") this.putCharacter(c);
-      if (c === "\n") this.row = Math.min(this.row + 1, 24);
-      else if (c === "\r") this.col = 1;
-      else if (++this.col > 80) {
-        this.col = 1;
-        this.row = Math.min(this.row + 1, 24);
+      if (c === "\r") this.col = 1;
+      else if (c === "\n") this.lineFeed();
+      else {
+        this.putCharacter(c);
+        if (++this.col > this.screen.width) {
+          this.col = 1;
+          this.lineFeed();
+        }
       }
     }
+  }
+
+  // Not transcribed: scrolling output stops above the last row
+  private lineFeed(): void {
+    const rows = this.textRows();
+    const [top, bottom] = this.view ?? [1, rows - 1];
+    if (this.row === bottom) {
+      this.graphics?.scroll(top - 1, bottom - 1);
+      this.characters.copyWithin((top - 1) * 80, top * 80, bottom * 80);
+      this.characters.fill(32, (bottom - 1) * 80, bottom * 80);
+    } else if (this.row < rows) this.row++;
+  }
+
+  // Not transcribed
+  private textRows(): number {
+    return this.graphics?.mode.cell === 16 ? 30 : 25;
   }
 
   // Not transcribed
@@ -1133,6 +1157,15 @@ export class Machine {
 
   // Not transcribed
   private putCharacter(c: string): void {
+    const g = this.graphics;
+    if (g) {
+      const code = c.charCodeAt(0) & 0xff;
+      const h = g.mode.cell;
+      const font = this.host.font?.(h);
+      if (!font) this.textMissing = true;
+      else g.character(this.row - 1, this.col - 1, font.subarray(code * h, (code + 1) * h), g.foreground);
+    }
+    if (this.row > 25) return;
     const at = (this.row - 1) * 80 + this.col - 1;
     this.characters[at] = c.charCodeAt(0) & 0xff;
     this.attributes[at] = this.attribute;
@@ -1201,6 +1234,44 @@ export class Machine {
     else (this.host.memory ?? unsupported("POKE outside video memory (Host.memory)")).poke(address, value);
   }
 
+  // Not transcribed: the bytes of a numeric array from one of its elements on, as GET and PUT use them
+  private imageStore(item: Item): { read(i: number): number; write(bytes: number[]): void; number(i: number): number } {
+    let cells: Cell[];
+    let first = 0;
+    if ("array" in item) cells = item.array.map.get(item.array.key)?.cells ?? fail("Illegal function call");
+    else if ("cell" in item) {
+      const arrays = [this.frame.arrays, this.module.arrays, this.staticArrays].flatMap((m) => [...m.values()]);
+      cells = arrays.find((a) => a.cells.includes(item.cell))?.cells ?? unsupported("GET into something not an array");
+      first = cells.indexOf(item.cell);
+    } else return unsupported("GET and PUT without an array");
+    const scalar = (i: number): Extract<Cell, { kind: "scalar" }> => {
+      const cell = cells[first + i] ?? fail("Illegal function call");
+      return cell.kind === "scalar" && cell.t !== T.string ? cell : fail("Type mismatch");
+    };
+    const size = [0, 2, 4, 4, 8][scalar(0).t]!;
+    const image = (i: number): string => toBytes({ t: scalar(i).t, v: scalar(i).v });
+    return {
+      read: (i) => image(Math.floor(i / size)).charCodeAt(i % size),
+      write: (bytes) => {
+        if (bytes.length > (cells.length - first) * size) fail("Illegal function call");
+        for (let i = 0; i < bytes.length; i += size) {
+          const cell = scalar(i / size);
+          let part = image(i / size);
+          const taken = bytes.slice(i, i + size);
+          part = String.fromCharCode(...taken) + part.slice(taken.length);
+          cell.v = fromBytes(part, cell.t).v;
+        }
+      },
+      number: (i) => scalar(i).v as number,
+    };
+  }
+
+  // Not transcribed
+  private pointee(pointer: string): number | string {
+    const cell = this.pointed[pointer.charCodeAt(1) - 0xe100];
+    return cell && cell.kind === "scalar" ? cell.v : fail("Illegal function call");
+  }
+
   // Not transcribed
   private screenMode(): Graphics {
     return this.graphics ?? fail("Illegal function call");
@@ -1214,7 +1285,8 @@ export class Machine {
     if (mode !== undefined && mode !== this.screenNumber) {
       this.graphics = mode === 0 ? undefined : new Graphics(mode);
       this.screenNumber = mode;
-      this.screen.width = mode === 1 || mode === 7 ? 40 : 80;
+      this.screen.width = mode === 1 || mode === 7 || mode === 13 ? 40 : 80;
+      this.pen = newPen();
       this.screen.column = 0;
       this.clearScreen();
     }
@@ -1232,17 +1304,23 @@ export class Machine {
     const [first, second] = items.map((i) =>
       "missing" in i ? undefined : (convert(this.valueOf(i), T.int).v as number),
     );
-    if (this.screenNumber === 2) fail("Illegal function call");
-    if (this.screenNumber === 1) return unsupported("COLOR in SCREEN 1 (CGA palettes)");
+    if (this.screenNumber === 2 || this.screenNumber === 11) fail("Illegal function call");
+    if (this.screenNumber === 1) {
+      // background colour and CGA palette change what is shown, not the attributes drawn
+      if (first !== undefined) g.palette[0] = first & 31;
+      if (second !== undefined) [1, 2, 3].forEach((i) => (g.palette[i] = 2 * i + (second & 1)));
+      return;
+    }
+    if (this.screenNumber === 13 && second !== undefined) fail("Illegal function call");
     if (first !== undefined) g.foreground = g.attribute(first);
     if (second !== undefined) g.palette[0] = second;
   }
 
   /** The graphics screen, if the program left one. */
-  picture(): { mode: number; width: number; height: number; pixels: Uint8Array } | undefined {
+  picture(): { mode: number; width: number; height: number; pixels: Uint8Array; textMissing: boolean } | undefined {
     const g = this.graphics;
     if (!g) return undefined;
-    return { mode: this.screenNumber, width: g.mode.width, height: g.mode.height, pixels: g.pages[g.visible]! };
+    return { mode: this.screenNumber, width: g.mode.width, height: g.mode.height, pixels: g.pages[g.visible]!, textMissing: this.textMissing };
   }
 
   // Not transcribed
@@ -1351,8 +1429,18 @@ export class Machine {
         const v = this.value();
         return this.push(result(Math.abs(num(v)), v.t));
       }
+      case 0x015c: {
+        // VARPTR$: the original's bytes are an address, which is not modelled. These three characters are above
+        // 0xFF, so DRAW can follow them and anything that needs real bytes refuses them.
+        const cell = this.cell();
+        if (cell.kind !== "scalar") return fail("Type mismatch");
+        let index = this.pointed.indexOf(cell);
+        if (index < 0) index = this.pointed.push(cell) - 1;
+        return this.push(string(String.fromCharCode(0xe000 + cell.t, 0xe100 + index, 0xe200)));
+      }
       case 0x0106: {
         const s = this.text();
+        if (s.charCodeAt(0) > 0xff) return unsupported("the bytes of VARPTR$");
         if (!s) fail("Illegal function call");
         return this.push(int(s.charCodeAt(0)));
       }
@@ -1719,6 +1807,66 @@ export class Machine {
         this.clearScreen();
         return;
       // graphics
+      case 0x007e:
+      case 0x007f:
+      case 0x0080: {
+        // CIRCLE's aspect, end and start follow the values they take
+        const item = this.pop();
+        if (!("missing" in item))
+          this.arc[code === 0x007e ? "aspect" : code === 0x007f ? "end" : "start"] = num(this.valueOf(item));
+        return;
+      }
+      case 0x009f:
+      case 0x00a0: {
+        const g = this.screenMode();
+        const given = code === 0x00a0 ? this.frame.stack.pop() : undefined;
+        const colour = given && !("missing" in given) ? convert(this.valueOf(given), T.int).v as number : undefined;
+        const radius = this.number();
+        const y = this.number();
+        const x = this.number();
+        const arc = this.arc;
+        this.arc = {};
+        return g.circle(x, y, radius, g.attribute(colour), arc);
+      }
+      case 0x00d0:
+      case 0x00d1: {
+        const g = this.screenMode();
+        // x, y, then paint, border and background, each there or left out
+        if (code === 0x00d1) this.value();
+        const rest = this.frame.stack.splice(0);
+        if (rest.length < 2) return unsupported("PAINT's arguments");
+        const [x, y] = rest.slice(0, 2).map((i) => num(this.valueOf(i))) as [number, number];
+        const [first, second] = rest.slice(2).map((i) => ("missing" in i ? undefined : this.valueOf(i)));
+        const fill = first?.t === T.string ? (first.v as string) : g.attribute(first && (convert(first, T.int).v as number));
+        const border = second ? g.attribute(convert(second, T.int).v as number) : typeof fill === "number" ? fill : g.foreground;
+        return g.paint(x, y, fill, border);
+      }
+      case 0x00aa:
+        return draw(this.screenMode(), this.pen, this.text(), (p) => this.pointee(p));
+      case 0x00b4: {
+        const g = this.screenMode();
+        const target = this.imageStore(this.pop());
+        const y2 = this.number();
+        const x2 = this.number();
+        const y1 = this.number();
+        const x1 = this.number();
+        return target.write(g.get(x1, y1, x2, y2));
+      }
+      case 0x00b5: {
+        const g = this.screenMode();
+        const source = this.imageStore(this.pop());
+        const y = this.number();
+        const x = this.number();
+        const actions: Record<number, Action> = { 0: "or", 1: "and", 2: "preset", 3: "pset", 4: "xor", 0xffff: "xor" };
+        return g.put(x, y, (i) => source.read(i), actions[args[0]!] ?? unsupported("PUT's action"));
+      }
+      case 0x00d4: {
+        const g = this.screenMode();
+        const store = this.imageStore(this.pop());
+        const colours = g.palette.map((_, i) => store.number(i));
+        colours.forEach((c, i) => c >= 0 && (g.palette[i] = c));
+        return;
+      }
       case 0x00e7:
         return this.setScreen(this.popItems(this.frame.stack.length));
       case 0x0081: // coordinates stay on the stack; STEP makes them relative to the last point

@@ -11,7 +11,7 @@ import base64, collections, json, os, shutil, struct, sys, tempfile, zlib
 from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_WRITE
 from unicorn.x86_const import UC_X86_REG_CS, UC_X86_REG_IP
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from qbasic_machine import QBasic
+from qbasic_vga import Vga as QBasic
 
 src, out = sys.argv[1], sys.argv[2]
 game = tempfile.mkdtemp()
@@ -51,10 +51,10 @@ if m.text_mode:
             print(line)
 if m.text_mode:
     pixels = b""
-elif m.mode in (0x0D, 0x0E, 0x10):
+elif m.mode in (0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12):
     # the four planes' bits, before the palette
     row = m.width // 8
-    pixels = bytes(sum((m.planes[p][y * row + x // 8] >> (7 - x % 8) & 1) << p for p in range(4))
+    pixels = bytes(sum((m.planes[p][y * row + x // 8] >> (7 - x % 8) & 1) << p for p in range(1 if m.mode == 0x11 else 4))
                    for y in range(m.height) for x in range(m.width))
 else:
     pixels = bytes(m.framebuffer())

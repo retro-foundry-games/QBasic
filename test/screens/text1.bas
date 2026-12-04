@@ -1,0 +1,9 @@
+SCREEN 1
+REM
+PRINT "Hello"; 42
+LOCATE 5, 10: PRINT "abc";
+LINE (0, 0)-(100, 100)
+LOCATE 10, 1
+FOR i = 1 TO 20: PRINT "line"; i: NEXT
+PRINT STRING$(90, "w")
+DO: LOOP

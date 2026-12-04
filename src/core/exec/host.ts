@@ -18,6 +18,8 @@ export interface Host {
   line(): string | undefined;
   /** The printer, if there is one. */
   print?(text: string): void;
+  /** The video ROM's glyphs, 256 of `height` bytes, for text in graphics modes. */
+  font?(height: number): Uint8Array;
   /** A function or user-defined key (1 to 25) pressed since the last call, for ON KEY. */
   trappedKey?(): number | undefined;
 

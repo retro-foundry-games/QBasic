@@ -17,7 +17,7 @@ Matching output is evidence for the cases captured and nothing more.
 | `stream.ts` | `PRINT`'s zones, `TAB`, `SPC`, wrapping |
 | `using.ts` | `PRINT USING` |
 | `files.ts` | files, directories and devices in memory |
-| `graphics.ts` | the picture |
+| `graphics.ts`, `draw.ts` | the picture |
 | `host.ts` | clock, keys, typed lines, printer |
 
 ## How a run ends
@@ -50,21 +50,39 @@ These come from the machine the captures ran on:
 With no printer in the host, `LPRINT` raises "Device fault".
 
 ## Graphics
-`graphics.ts` draws one attribute per pixel for `SCREEN` 1, 2, 7, 8 and 9; `runProgram` returns it as `picture`.
+`graphics.ts` and `draw.ts` draw one attribute per pixel for `SCREEN` 1, 2, 7, 8, 9, 11, 12 and 13;
+`runProgram` returns it as `picture`. `SCREEN` 3-6 and 10 raise "Illegal function call" as on a colour VGA.
 
-Transcribed from segment `14fb`: line clipping (`3d57`, `6914`, `3db4`), the order of a box's sides (`3cc7`), and
-Bresenham with the style word (`3e67`, `44c4`; the error term starts at `4*minor - major`). Written from
-captures and documentation: `PSET`, `PRESET`, `POINT`, `VIEW`, `WINDOW`, `PMAP`, `CLS`, `PALETTE`, `PCOPY`, `COLOR`,
-`BF`.
+| transcribed (segment `14fb`) | |
+|---|---|
+| `3d57`, `6914`, `3db4` | line clipping |
+| `3e67`, `44c4`, `3cc7` | Bresenham with the style word (error starts at `4*minor - major`); the order of a box's sides |
+| `1b46`, `1adb`, `1c69`, `1cea`-`1e1a` | `CIRCLE`: aspect, arcs, radius lines; `cos`/`sin` are JavaScript's, not the original's x87 |
+| `2094`, `20c8`, `21f6`, `2224`, `2252`, `2156`, `2169` | `DRAW`: directions, `S`, `A`/`TA`, sub-pixel position, `B`, `N` |
 
-    uv run tools/capture_screen.py FILE.bas OUT.json
+| not transcribed; from captures and documentation | |
+|---|---|
+| `PAINT` | a 4-connected fill. The original's span routine was not read; the background argument is ignored |
+| `GET`, `PUT` | image layout checked by printing the array |
+| `PSET`, `POINT`, `VIEW`, `WINDOW`, `PMAP`, `BF`, `CLS`, `COLOR`, `PALETTE`, `PCOPY`, text and scrolling | |
+| reading of `DRAW`'s numbers | |
 
-records the original's video memory; `test/screens.test.ts` compares. Captured: modes 1, 7 and 9. Modes 12 and 13
-raise "Illegal function call" under the emulator, and 2 and 8 have no capture.
+`test/screens/` holds captures of the original's video memory, made with `tools/capture_screen.py`;
+`test/screens.test.ts` compares every pixel, with nothing masked.
 
-- `PRINT` does not draw characters into the picture, so `POINT` cannot see text.
-- `PMAP` 2 and 3 can differ from the original in the seventh digit.
-- Pages other than the visible one, and the palette, are not compared.
+**What the captures rest on.** `tools/capture_screen.py` uses `tools/qbasic_vga.py`, which adds to `dos_emulator`:
+the console flags on handles 0-2 (so the original draws text itself), `INT 10h AH=1Bh` (so `SCREEN` 11-13 are
+legal), and character drawing and scrolling in graphics modes. So:
+- all text and scrolling comparisons rest on that code, not on a real BIOS;
+- `SCREEN` 11, 12 and 13 captures exist only because of it;
+- glyphs are made up. Text positions and colours are checked; shapes are not.
+
+**Font.** Glyphs belong to the video ROM and come from `Host.font`. Without it, text is not drawn into the
+picture and `picture.textMissing` is true.
+
+- The palette and non-visible pages are not compared.
+- `CIRCLE` and `PAINT` beyond the captured cases rest on the transcription, or for `PAINT` on nothing.
+- `VARPTR$` returns an opaque value that only `DRAW` can follow; its bytes are refused.
 
 ## The host's side
 `Host.ports` (`INP`, `OUT`, `WAIT`), `Host.memory` (`PEEK`, `POKE`, `BSAVE`, `BLOAD` outside text video memory),
@@ -76,8 +94,8 @@ Memory in BASIC's own data segment (no `DEF SEG`) and graphics video memory are 
 open files, only the `038` and `048` examples change: `Data:  0` becomes `Data:  2`, which is what we print.
 
 ## Not implemented
-These throw `NotTranscribed`: `CIRCLE`, `PAINT`, `DRAW`, graphics `GET` and `PUT`, 
-`SCREEN` modes other than 0, 1, 2, 7, 8, 9; `COLOR` in `SCREEN` 1; `FRE`, `VARPTR`, `VARSEG`, `VARPTR$`, `SADD`,
+These throw `NotTranscribed`: 
+`FRE`, `VARPTR`, `VARSEG`, the bytes of `VARPTR$`, `SADD`,
 `SETMEM`, `CALL ABSOLUTE`; `FILES`; arrays in `COMMON`; `SEG`/`BYVAL` parameters; `UEVENT`, `SIGNAL`; procedure
 recursion deeper than 200.
 

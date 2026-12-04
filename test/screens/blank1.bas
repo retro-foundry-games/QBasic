@@ -1,2 +1,0 @@
-SCREEN 1
-DO: LOOP
