@@ -32,6 +32,8 @@ export interface Result {
   ending: Ending;
   /** The graphics screen, if the program ended in a graphics mode. */
   picture?: ReturnType<Machine["picture"]>;
+  /** The text screen, when the program ran and did not end in a graphics mode. */
+  text?: ReturnType<Machine["textScreen"]>;
 }
 
 export function runProgram(t: Tables, source: string, host: Host = defaultHost(), steps = STEPS): Result {
@@ -51,7 +53,8 @@ export function runProgram(t: Tables, source: string, host: Host = defaultHost()
       try {
         const ending = machine.run(steps);
         const picture = machine.picture();
-        return { pcode, output: decodeText(output + machine.output), ending, ...(picture ? { picture } : {}) };
+        const shown = picture ? { picture } : { text: machine.textScreen() };
+        return { pcode, output: decodeText(output + machine.output), ending, ...shown };
       } catch (signal) {
         if (!(signal instanceof Chain)) throw signal;
         output += machine.output;

@@ -1,10 +1,13 @@
 """A VGA the original accepts, over qbasic_machine.QBasic. Used by capture_screen.py.
 
 What this adds to the base emulator, and so what captures made with it rest on:
+- the VGA fields of the BIOS data area are filled in;
 - INT 21h AH=44h calls handles 0-2 the console (80D3h), so the original writes the screen itself instead of
   through DOS as for redirected output;
 - INT 10h AH=1Bh answers as a VGA that has every mode, which makes SCREEN 11, 12 and 13 legal;
 - INT 10h AH=06h, 07h scroll the graphics screen in graphics modes;
+- INT 21h AH=4Eh finds the files the program made, which the base keeps in memory only;
+- INT 21h AH=41h reports success for a file the program made (the base leaves the carry flag as it was);
 - INT 10h AH=09h, 0Ah draw characters in graphics modes. The glyphs are a made-up pattern (font() below), not a
   ROM's: captures show where the original puts text and in what colour, never the shapes.
 """
@@ -21,9 +24,33 @@ def font(height):
 
 
 class Vga(qbasic_machine.QBasic):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # what a VGA BIOS leaves in its data area; the base emulator leaves it zero
+        for address, value in ((0x410, 0x21), (0x449, 3), (0x44A, 80), (0x463, 0xD4), (0x464, 3), (0x484, 24),
+                               (0x485, 16), (0x487, 0x60), (0x488, 0xF9), (0x489, 0x11), (0x48A, 0x0B)):
+            self.uc.mem_write(address, bytes([value]))
+
     @staticmethod
     def device_info(handle):
         return 0x80D3 if handle in (0, 1, 2) else 0
+
+    def _find_entries(self, pattern, attr_mask):
+        found = super()._find_entries(pattern, attr_mask)
+        leaf = pattern.replace("/", "\\").rpartition("\\")[2].upper()
+        for key, data in self.overlay.items():
+            name = key.rpartition("\\")[2]
+            if self._dos_match(name, leaf) and name not in [entry[0] for entry in found]:
+                found.append((name, len(data), 0, False))
+        return found
+
+    def _dos(self):
+        if self._reg(e.UC_X86_REG_AX) >> 8 != 0x41:
+            return super()._dos()
+        name = self._str(self.uc.reg_read(e.UC_X86_REG_DS), self._reg(e.UC_X86_REG_DX))
+        existed = name.replace("/", "\\").upper() in self.overlay
+        super()._dos()
+        self._cf(not existed)
 
     def _bios_video(self):
         ax = self._reg(e.UC_X86_REG_AX)

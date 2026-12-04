@@ -1,0 +1,5 @@
+SCREEN 9
+WINDOW (-10, -10)-(10, 10)
+CIRCLE (0, 0), 7, 14
+PAINT (0, 0), 2, 14
+DO: LOOP

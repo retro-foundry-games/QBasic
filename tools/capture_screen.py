@@ -30,10 +30,6 @@ def idle(m):
         m.finished = "done"
 
 m = QBasic(game, idle, cmdline="T.BAS", max_insns=int(os.environ.get("BUDGET", 120_000_000)))
-# what a VGA BIOS leaves in its data area; the base emulator leaves it zero
-for address, value in ((0x410, 0x21), (0x449, 3), (0x44A, 80), (0x463, 0xD4), (0x464, 3), (0x484, 24), (0x485, 16),
-                       (0x487, 0x60), (0x488, 0xF9), (0x489, 0x11), (0x48A, 0x0B)):
-    m.uc.mem_write(address, bytes([value]))
 if "--trace" in sys.argv:
     load = m.psp_seg + 0x10
     def write(uc, access, address, size, value, user):

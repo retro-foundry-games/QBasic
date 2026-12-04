@@ -10,8 +10,9 @@ const skip = !existsSync(IMAGE) || !existsSync(RUNTIME);
 
 // captured by tools/run_original.py
 const DIR = "test/programs";
-// output depends on the emulated machine: PRINT does not move its cursor, INKEY$ returns a key, MKDIR fails
-const OUTPUT_DIFFERS = new Set(["cursor.bas", "key.bas", "dirs.bas"]);
+// output depends on the emulated machine: its stdout is redirected, so neither PRINT nor LOCATE moves the other's
+// position; INKEY$ returns a key; MKDIR fails
+const OUTPUT_DIFFERS = new Set(["cursor.bas", "key.bas", "dirs.bas", "layout.bas"]);
 
 test("loaded files parse and run as the original did", { skip }, async (t) => {
   const tables = loadTables(readFileSync(IMAGE), JSON.parse(readFileSync(RUNTIME, "utf8")));

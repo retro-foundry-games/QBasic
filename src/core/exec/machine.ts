@@ -171,6 +171,8 @@ export class Machine {
   private readonly pointed: Cell[] = [];
   private segment: number | undefined;
   private graphics: Graphics | undefined;
+  private readonly textPalette = Array.from({ length: 16 }, (_, i) => i);
+  private readonly textPages = new Map<number, Uint8Array[]>();
   private textMissing = false;
   private pen = newPen();
   private arc: Arc = {};
@@ -1316,6 +1318,11 @@ export class Machine {
     if (second !== undefined) g.palette[0] = second;
   }
 
+  /** The text screen: character and attribute bytes, 80 columns by 25 rows. */
+  textScreen(): { characters: Uint8Array; attributes: Uint8Array } {
+    return { characters: this.characters, attributes: this.attributes };
+  }
+
   /** The graphics screen, if the program left one. */
   picture(): { mode: number; width: number; height: number; pixels: Uint8Array; textMissing: boolean } | undefined {
     const g = this.graphics;
@@ -1861,10 +1868,10 @@ export class Machine {
         return g.put(x, y, (i) => source.read(i), actions[args[0]!] ?? unsupported("PUT's action"));
       }
       case 0x00d4: {
-        const g = this.screenMode();
+        const palette = this.graphics?.palette ?? this.textPalette;
         const store = this.imageStore(this.pop());
-        const colours = g.palette.map((_, i) => store.number(i));
-        colours.forEach((c, i) => c >= 0 && (g.palette[i] = c));
+        const colours = palette.map((_, i) => store.number(i));
+        colours.forEach((c, i) => c >= 0 && (palette[i] = c));
         return;
       }
       case 0x00e7:
@@ -1949,29 +1956,42 @@ export class Machine {
       case 0x00fc:
         return this.screenMode().setWindow(undefined, false);
       case 0x00d2: {
-        const g = this.screenMode();
+        const g = this.graphics;
+        if (!g) return this.textPalette.forEach((_, i) => (this.textPalette[i] = i));
         g.palette.forEach((_, i) => (g.palette[i] = i));
         return;
       }
       case 0x00d3: {
-        const g = this.screenMode();
+        const palette = this.graphics?.palette ?? this.textPalette;
         const colour = this.integer();
         const attribute = this.integer();
-        if (attribute < 0 || attribute >= g.mode.attributes || colour < -1) fail("Illegal function call");
-        if (colour >= 0) g.palette[attribute] = colour;
+        if (attribute < 0 || attribute >= palette.length || colour < -1) fail("Illegal function call");
+        if (colour >= 0) palette[attribute] = colour;
         return;
       }
       case 0x00d5: {
         const to = this.integer();
         const from = this.integer();
-        return this.screenMode().copyPage(from, to);
+        if (this.graphics) return this.graphics.copyPage(from, to);
+        // text: page 0 is the one shown and written
+        if (from < 0 || from > 7 || to < 0 || to > 7) fail("Illegal function call");
+        const page = from === 0 ? [this.characters.slice(), this.attributes.slice()] : this.textPages.get(from);
+        const [characters, attributes] = page ?? [new Uint8Array(2000).fill(32), new Uint8Array(2000).fill(7)];
+        if (to === 0) {
+          this.characters.set(characters!);
+          this.attributes.set(attributes!);
+        } else this.textPages.set(to, [characters!.slice(), attributes!.slice()]);
+        return;
       }
       case 0x00c1: {
         const items = this.frame.stack.splice(0);
         const [row, col] = items;
         if (row && !("missing" in row)) this.row = convert(this.valueOf(row), T.int).v as number;
         if (col && !("missing" in col)) this.col = convert(this.valueOf(col), T.int).v as number;
-        if (this.row < 1 || this.row > 25 || this.col < 1 || this.col > 80) fail("Illegal function call");
+        if (this.row < 1 || this.row > this.textRows() || this.col < 1 || this.col > this.screen.width)
+          fail("Illegal function call");
+        // PRINT carries on from the cursor
+        this.screen.column = this.col - 1;
         return;
       }
       case 0x00a4: {

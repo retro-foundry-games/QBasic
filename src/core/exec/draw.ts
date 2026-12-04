@@ -25,7 +25,7 @@ export function draw(g: Graphics, pen: Pen, source: string, resolve: Resolve, de
   // the three characters of a VARPTR$ are above 0xFF and survive both
   const text = source.replace(/[a-z]/g, (c) => c.toUpperCase()).replace(/[ \t]/g, "");
   let at = 0;
-  let colour = g.foreground;
+  let colour = g.last;
   let blind = false;
   let stay = false;
   const peek = (): string => text[at] ?? "";
@@ -53,7 +53,7 @@ export function draw(g: Graphics, pen: Pen, source: string, resolve: Resolve, de
   const scaled = (v: number): number => (pen.scale ? Math.trunc((v * pen.scale) / 4) : v);
 
   const move = (x: number, y: number, absolute: boolean): void => {
-    const start = g.physical(g.x, g.y);
+    const start = g.cursor;
     let target: [number, number] = [x, y];
     if (!absolute) {
       let dy = scaled(y);
@@ -107,7 +107,7 @@ export function draw(g: Graphics, pen: Pen, source: string, resolve: Resolve, de
       move(x, required(), !relative);
     } else if (c === "B") blind = true;
     else if (c === "N") stay = true;
-    else if (c === "C") colour = g.foreground = g.attribute(required());
+    else if (c === "C") colour = g.last = g.attribute(required());
     else if (c === "S") {
       const n = required();
       if (n < 0 || n > 255) fail("Illegal function call");
@@ -124,13 +124,13 @@ export function draw(g: Graphics, pen: Pen, source: string, resolve: Resolve, de
     } else if (c === "P") {
       const fill = required();
       if (text[at++] !== ",") fail("Illegal function call");
-      colour = g.foreground = g.attribute(fill);
-      g.paint(g.x, g.y, colour, g.attribute(required()));
+      colour = g.last = g.attribute(fill);
+      g.paintAt(g.cursor, colour, g.attribute(required()));
     } else if (c === "X") {
       const value = resolve(text.slice(at, at + 3));
       at += 3;
       draw(g, pen, typeof value === "string" ? value : fail("Type mismatch"), resolve, depth + 1);
-      colour = g.foreground;
+      colour = g.last;
     }
     else fail("Illegal function call");
   }

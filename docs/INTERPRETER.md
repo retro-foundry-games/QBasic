@@ -84,6 +84,14 @@ picture and `picture.textMissing` is true.
 - `CIRCLE` and `PAINT` beyond the captured cases rest on the transcription, or for `PAINT` on nothing.
 - `VARPTR$` returns an opaque value that only `DRAW` can follow; its bytes are refused.
 
+## The graphics help examples
+    uv run tools/capture_examples.py        # into test/examples/screens/, out of git
+    node tools/graphics_examples.ts         # one row per example
+
+`test/graphics_examples.test.ts` (part of `npm test`) compares each one and skips, with the reason, what cannot be
+compared. Capture points: program end; typed lines for `INPUT`; a key on the 40th (`082`) or 25th (`086`) `INKEY$`.
+In graphics modes the screen is taken just before QBasic blanks the bottom row for its message.
+
 ## The host's side
 `Host.ports` (`INP`, `OUT`, `WAIT`), `Host.memory` (`PEEK`, `POKE`, `BSAVE`, `BLOAD` outside text video memory),
 `Host.shell`, `Host.open` (`COM` and other devices, `IOCTL`), `Host.print`. Without them these statements throw.

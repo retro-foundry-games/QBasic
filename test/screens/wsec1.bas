@@ -1,0 +1,7 @@
+SCREEN 1
+WINDOW (0, 0)-(100, 7)
+CIRCLE (50, 3.5), 20, 1
+LINE (10, 1)-(90, 6), 1, B
+PSET (50, 3.5), 3
+CIRCLE STEP(25, 1), 10, 1, 0, 3
+DO: LOOP

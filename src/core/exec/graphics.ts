@@ -53,6 +53,22 @@ export interface Arc {
 
 export type Action = "pset" | "preset" | "and" | "or" | "xor";
 
+// Not transcribed: the x87 multiplies in extended precision and rounds once, to even. A DOUBLE product that
+// lands on a half is decided by what the DOUBLE multiplication threw away.
+function roundProduct(a: number, b: number): number {
+  const product = a * b;
+  if (product - Math.floor(product) !== 0.5) return roundEven(product);
+  const split = (v: number): [number, number] => {
+    const c = 134217729 * v;
+    const high = c - (c - v);
+    return [high, v - high];
+  };
+  const [ah, al] = split(a);
+  const [bh, bl] = split(b);
+  const lost = ah * bh - product + ah * bl + al * bh + al * bl;
+  return lost > 0 ? Math.ceil(product) : lost < 0 ? Math.floor(product) : roundEven(product);
+}
+
 const short = (v: number): number => (v >= -32768 && v <= 32767 ? v : fail("Overflow"));
 
 export class Graphics {
@@ -65,6 +81,8 @@ export class Graphics {
   y = 0;
   foreground: number;
   background = 0;
+  /** The attribute the last drawing statement used; DRAW starts with it. */
+  last: number;
   /** PALETTE: the colour shown for each attribute. */
   readonly palette: number[];
   private view: { left: number; top: number; right: number; bottom: number; relative: boolean };
@@ -78,11 +96,23 @@ export class Graphics {
     this.foreground = number === 13 ? 15 : this.mode.attributes - 1;
     this.palette = Array.from({ length: this.mode.attributes }, (_, i) => i);
     this.view = this.whole();
+    this.last = this.foreground;
     this.centre();
   }
 
   get pixels(): Uint8Array {
     return this.pages[this.active]!;
+  }
+
+  // Not transcribed
+  /** DS:2642: where DRAW's pen is, in pixels. DRAW moves it without moving the last point referenced. */
+  cursor: [number, number] = [0, 0];
+
+  // Not transcribed
+  private refer(x: number, y: number): void {
+    this.x = x;
+    this.y = y;
+    this.cursor = this.physical(x, y);
   }
 
   // Not transcribed
@@ -96,6 +126,7 @@ export class Graphics {
     const px = left + ((right - left + 1) >> 1);
     const py = top + ((bottom - top + 1) >> 1);
     [this.x, this.y] = this.logical(px, py);
+    this.cursor = [px, py];
   }
 
   // Not transcribed: physical coordinates of a point
@@ -103,37 +134,41 @@ export class Graphics {
     return [this.mapX(x), this.mapY(y)];
   }
 
-  // Not transcribed: pixels per unit, in single precision (test/programs/pmap.bas)
+  // 14FB:2B96: pixels per unit, stored as DOUBLEs (DS:238A, DS:2392)
   private scale(): [number, number] {
     const v = this.view;
     const w = this.window!;
-    return [Math.fround((v.right - v.left) / (w.x2 - w.x1)), Math.fround((v.bottom - v.top) / (w.y2 - w.y1))];
+    return [(v.right - v.left) / (w.x2 - w.x1), (v.bottom - v.top) / (w.y2 - w.y1)];
   }
 
-  // Not transcribed
+  // 14FB:3020: the pixel within the viewport; the viewport's corner is added after rounding
   private mapX(x: number): number {
     const v = this.view;
     const w = this.window;
     if (!w) return short(roundEven(x) + (v.relative ? v.left : 0));
-    return short(roundEven(v.left + (x - w.x1) * this.scale()[0]));
+    return short(v.left + roundProduct(Math.fround(x) - w.x1, this.scale()[0]));
   }
 
-  // Not transcribed: WINDOW without SCREEN measures from the top of the window
+  // 14FB:3002: without SCREEN the distance is from the window's far edge, negated
   private mapY(y: number): number {
     const v = this.view;
     const w = this.window;
     if (!w) return short(roundEven(y) + (v.relative ? v.top : 0));
-    return short(roundEven(v.top + (w.screen ? y - w.y1 : w.y2 - y) * this.scale()[1]));
+    const sy = this.scale()[1];
+    const pixel = w.screen
+      ? roundProduct(Math.fround(y) - w.y1, sy)
+      : -roundProduct(Math.fround(y) - w.y2, sy);
+    return short(v.top + pixel);
   }
 
-  // Not transcribed
+  // 14FB:2BF6, 14FB:2C06: back, through the reciprocal scales (DS:237A, DS:2382)
   private logical(px: number, py: number): [number, number] {
     const v = this.view;
     const w = this.window;
     if (!w) return v.relative ? [px - v.left, py - v.top] : [px, py];
-    const down = ((py - v.top) * (w.y2 - w.y1)) / (v.bottom - v.top);
-    const across = ((px - v.left) * (w.x2 - w.x1)) / (v.right - v.left);
-    return [Math.fround(w.x1 + across), Math.fround(w.screen ? w.y1 + down : w.y2 - down)];
+    const [sx, sy] = this.scale();
+    const down = (py - v.top) * (1 / sy);
+    return [Math.fround((px - v.left) * (1 / sx) + w.x1), Math.fround(w.screen ? w.y1 + down : w.y2 - down)];
   }
 
   // Not transcribed: PMAP 0 and 1 go to physical coordinates, 2 and 3 back
@@ -166,8 +201,8 @@ export class Graphics {
 
   // Not transcribed
   set(x: number, y: number, colour: number): void {
-    this.x = x;
-    this.y = y;
+    this.last = colour;
+    this.refer(x, y);
     this.plot(...this.physical(x, y), colour);
   }
 
@@ -179,7 +214,7 @@ export class Graphics {
 
   // Not transcribed: POINT(n)
   current(what: number): number {
-    const [px, py] = this.physical(this.x, this.y);
+    const [px, py] = this.cursor;
     if (what === 0) return px - this.view.left;
     if (what === 1) return py - this.view.top;
     if (what === 2) return this.x;
@@ -193,8 +228,8 @@ export class Graphics {
   }
 
   // Not transcribed
-  moveTo([px, py]: [number, number]): void {
-    [this.x, this.y] = this.logical(px, py);
+  moveTo(to: [number, number]): void {
+    this.cursor = to;
   }
 
   // 14fb:6914
@@ -269,10 +304,10 @@ export class Graphics {
 
   // LINE: box 0 none, 1 B, 2 BF
   line(x1: number, y1: number, x2: number, y2: number, colour: number, box: number, style = 0xffff): void {
+    this.last = colour;
     const [a, b] = this.physical(x1, y1);
     const [c, d] = this.physical(x2, y2);
-    this.x = x2;
-    this.y = y2;
+    this.refer(x2, y2);
     if (box === 2) {
       for (let py = Math.min(b, d); py <= Math.max(b, d); py++)
         for (let px = Math.min(a, c); px <= Math.max(a, c); px++) this.plot(px, py, colour);
@@ -321,7 +356,8 @@ export class Graphics {
   setWindow(box: [number, number, number, number] | undefined, screen: boolean): void {
     if (!box) this.window = undefined;
     else {
-      const [a, b, c, d] = box;
+      // WINDOW takes SINGLEs
+      const [a, b, c, d] = box.map(Math.fround) as [number, number, number, number];
       if (a === c || b === d) fail("Illegal function call");
       this.window = { x1: Math.min(a, c), y1: Math.min(b, d), x2: Math.max(a, c), y2: Math.max(b, d), screen };
     }
@@ -358,8 +394,10 @@ export class Graphics {
   // 14FB:1B46, 14FB:1ADB, 14FB:1CEA, 14FB:1D35, 14FB:1D87
   circle(x: number, y: number, radius: number, colour: number, arc: Arc = {}): void {
     if (radius < 0) fail("Illegal function call");
+    this.last = colour;
     const w = this.window;
-    const r = short(roundEven(w ? radius * Math.abs(this.scale()[0]) : radius));
+    // 14FB:1B5B: under WINDOW the radius is in x units
+    const r = short(w ? roundProduct(Math.fround(radius), this.scale()[0]) : roundEven(radius));
     const eighth = roundEven(r * Math.fround(Math.SQRT1_2));
     let factor: number;
     let wide = false;
@@ -379,8 +417,7 @@ export class Graphics {
       factor = !(f & 0xff) && f >> 8 ? (f & 0xff) | 0x100 : f & 0xff;
     }
     const [cx, cy] = this.physical(x, y);
-    this.x = x;
-    this.y = y;
+    this.refer(x, y);
     // bit 0 a radius at the low end, bit 7 at the high end; bits 1 and 6 once drawn
     let flags = 0;
     const index = (angle: number, bit: number): number => {
@@ -472,9 +509,14 @@ export class Graphics {
   // Not transcribed: fills the pixels joined to the start that are not the border. The original's span
   // routine (14FB:4800 onwards) was not read; with a tile and a background argument it may differ.
   paint(x: number, y: number, paint: number | string, border: number): void {
-    this.x = x;
-    this.y = y;
-    const [sx, sy] = this.physical(x, y);
+    if (typeof paint === "number") this.last = paint;
+    this.refer(x, y);
+    this.paintAt(this.physical(x, y), paint, border);
+  }
+
+  // Not transcribed
+  paintAt([sx, sy]: [number, number], paint: number | string, border: number): void {
+    if (typeof paint === "number") this.last = paint;
     const { width } = this.mode;
     const seen = new Uint8Array(width * this.mode.height);
     const todo: [number, number][] = [[sx, sy]];
@@ -494,8 +536,7 @@ export class Graphics {
   get(x1: number, y1: number, x2: number, y2: number): number[] {
     const [a, b] = this.physical(x1, y1);
     const [c, d] = this.physical(x2, y2);
-    this.x = x2;
-    this.y = y2;
+    this.refer(x2, y2);
     const [left, top, right, bottom] = [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)];
     if (!this.inside(left, top) || !this.inside(right, bottom)) fail("Illegal function call");
     const { bits, planes, width } = this.mode;
@@ -503,7 +544,8 @@ export class Graphics {
     const h = bottom - top + 1;
     const stride = Math.ceil((w * bits) / 8);
     const out = [(w * bits) & 0xff, (w * bits) >> 8, h & 0xff, h >> 8];
-    for (let row = top; row <= bottom; row++)
+    const up = this.window && !this.window.screen;
+    for (let n = 0, row = up ? bottom : top; n < h; n++, row += up ? -1 : 1)
       for (let p = 0; p < planes; p++) {
         const bytes = new Array<number>(stride).fill(0);
         for (let i = 0; i < w; i++) {
@@ -519,13 +561,15 @@ export class Graphics {
   // Not transcribed
   put(x: number, y: number, image: (at: number) => number, action: Action): void {
     const [left, top] = this.physical(x, y);
-    this.x = x;
-    this.y = y;
+    this.refer(x, y);
     const { bits, planes, width, attributes } = this.mode;
     const w = (image(0) | (image(1) << 8)) / bits;
     const h = image(2) | (image(3) << 8);
     if (!Number.isInteger(w) || w < 1 || h < 1) fail("Illegal function call");
-    if (!this.inside(left, top) || !this.inside(left + w - 1, top + h - 1)) fail("Illegal function call");
+    // with y upwards rows run from the point up (test/screens/wput.bas)
+    const down = this.window && !this.window.screen ? -1 : 1;
+    const bottom = top + down * (h - 1);
+    if (!this.inside(left, top) || !this.inside(left + w - 1, bottom)) fail("Illegal function call");
     const stride = Math.ceil((w * bits) / 8);
     for (let row = 0; row < h; row++)
       for (let i = 0; i < w; i++) {
@@ -534,7 +578,7 @@ export class Graphics {
           const byte = image(4 + (row * planes + p) * stride + Math.floor((i * bits) / 8));
           value |= ((byte >> (8 - bits - ((i * bits) % 8))) & ((1 << bits) - 1)) << p;
         }
-        const at = (top + row) * width + left + i;
+        const at = (top + down * row) * width + left + i;
         const old = this.pixels[at]!;
         this.pixels[at] = {
           pset: value,
