@@ -191,7 +191,7 @@ field names are name-table offsets in both.
 | `00e3 len text`, `0097 len+2 column text` | `REM`, `'`; four or more of a byte are `0D count byte` (`3b56`) |
 
 ## Refused lines while loading
-- A refused line stays in the code buffer as `indent, 000A, error, column, text, 0008`; the final emit returns to
+- A refused line stays in the code buffer as `indent, 000A, length + 2, column, text, 0008`; the final emit returns to
   `0203:868B`. Later odd-length text takes its pad byte from there, so every emit also writes the buffer.
 - It leaves no procedure entry behind, and takes back any record-variable mark (name flag 8) it set.
 - After parsing, the loader scans the line for a list of tokens (`2258:04D4`) and runs a handler for each. A line

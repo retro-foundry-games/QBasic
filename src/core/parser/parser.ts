@@ -1501,12 +1501,12 @@ class Parser {
     }
   }
 
-  // 0203:868B: a refused line while loading stays in the code buffer as 000A, the error, the column and the
-  // line's text
+  // 0203:868B: a refused line while loading stays in the code buffer as 000A, the text's length + 2, the column
+  // and the line's text
   keepRefused(): void {
-    const length = this.lexer.line.length + 1;
+    const length = this.lexer.line.length;
     this.out.length = 0;
-    this.emit(0, 0x000a, 0, 0);
+    this.emit(0, 0x000a, length + 2, 0);
     this.text(0, length);
     this.emit(0x0008);
   }
